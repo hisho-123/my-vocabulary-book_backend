@@ -16,11 +16,13 @@ func GetBookListByUserId(userId int) (books []domain.Book, err error) {
 	db := db.OpenDB()
 	defer db.Close()
 
-	queryGetBookList := "select book_id, book_name, first_review from books where user_id = ?"
+	// 空の単語帳も一覧に残し、利用者の絞り込みを保ったまま単語数を取得する。
+	queryGetBookList := "select book_id, book_name, first_review, (select count(*) from words where words.book_id = books.book_id) from books where user_id = ?"
 
 	var bookId int
 	var bookName string
 	var firstReview sql.NullString
+	var wordCount int
 
 	rows, err := db.Query(queryGetBookList, strconv.Itoa(userId))
 	if err != nil {
@@ -29,7 +31,7 @@ func GetBookListByUserId(userId int) (books []domain.Book, err error) {
 	}
 
 	for rows.Next() {
-		if err := rows.Scan(&bookId, &bookName, &firstReview); err != nil {
+		if err := rows.Scan(&bookId, &bookName, &firstReview, &wordCount); err != nil {
 			log.Println("error: ", err)
 			return nil, fmt.Errorf(domain.InternalServerError)
 		}
@@ -39,6 +41,7 @@ func GetBookListByUserId(userId int) (books []domain.Book, err error) {
 			UserId:      userId,
 			Name:        bookName,
 			FirstReview: firstReview.String,
+			WordCount:   wordCount,
 		})
 	}
 
