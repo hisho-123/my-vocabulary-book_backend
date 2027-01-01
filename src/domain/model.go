@@ -11,10 +11,11 @@ type Book struct {
 	UserId      int    `json:"userId"`
 	Name        string `json:"bookName"`
 	FirstReview string `json:"firstReview"`
+	WordCount   int    `json:"wordCount"`
 }
 
 type Word struct {
-	Id				 int		`json:"wordId"`
+	Id         int    `json:"wordId"`
 	Word       string `json:"word"`
 	Translated string `json:"translated"`
 }
@@ -36,8 +37,9 @@ type CreateBookInput struct {
 }
 
 type GetBookListOutput struct {
-	BookId   int    `json:"bookId"`
-	BookName string `json:"bookName"`
+	WordCount int    `json:"wordCount"`
+	BookId    int    `json:"bookId"`
+	BookName  string `json:"bookName"`
 }
 
 type BookInput struct {

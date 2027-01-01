@@ -20,8 +20,9 @@ func GetBookList(reaquestHeader string) (bookList []domain.GetBookListOutput, er
 
 	for _, book := range books {
 		bookList = append(bookList, domain.GetBookListOutput{
-			BookId:   book.Id,
-			BookName: book.Name,
+			BookId:    book.Id,
+			BookName:  book.Name,
+			WordCount: book.WordCount,
 		})
 	}
 
