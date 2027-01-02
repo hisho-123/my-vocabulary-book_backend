@@ -24,8 +24,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### アプリケーションの起動
 
 ```bash
-cd src
-go run main.go
+./scripts/dev.sh
 ```
 
 サーバーは `localhost:8080` で起動、ベースパスは `/api`。
@@ -34,14 +33,14 @@ go run main.go
 
 ```bash
 # MySQLコンテナを起動（リポジトリルートから実行）
-docker compose up -d
+./scripts/dev.sh
 
 # データベースに直接アクセス
-docker exec -it db bash
+docker compose exec db bash
 mysql -u root -p  # password: root
 
 # または直接アクセス
-docker exec -it db mysql -uroot -proot
+docker compose exec db mysql -uroot -p
 
 # MySQL内での操作
 show databases;
@@ -49,9 +48,9 @@ use my_vocabulary_book;
 show tables;
 ```
 
-データベース接続: `root:root@tcp(127.17.0.1:3306)/my_vocabulary_book`
+データベース接続は `.env` の `DB_*` を参照する。Flyway成功後にのみAPIを起動する。
 
-スキーマファイル: `src/infra/db/migrations/schema.sql`
+スキーマファイル: `src/infra/db/migrations/V1__initial_schema.sql`
 
 ### ビルドとテスト
 

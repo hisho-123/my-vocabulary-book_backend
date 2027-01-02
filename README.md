@@ -101,7 +101,7 @@ backend
 |    └── Infra
 |
 ├── db
-|    └── migrations/schema.sql
+|    └── migrations/V1__initial_schema.sql
 ```
 
 ## DB
@@ -150,18 +150,16 @@ cp .env.example .env
 #### Docker (MySQL) の起動
 
 ```bash
-# リポジトリルートから実行（.env が自動読み込みされる）
-docker compose up -d
+# .envのDB_*とMYSQL_ROOT_PASSWORDを設定する（空のDBから構築）
+# dev.shがMySQL準備→Flyway→Go起動の順に実行する
+./scripts/dev.sh
 ```
 
 #### Go アプリの起動
 
 ```bash
-# 環境変数をシェルにエクスポート
-export $(cat .env | xargs)
-
-# アプリ起動
-cd src && go run main.go
+# Docker、Flywayマイグレーション、Goを同じ.envで起動
+./scripts/dev.sh
 ```
 
 direnv を使う場合は `.envrc` に `dotenv` と記載することで自動読み込みできます。
@@ -170,7 +168,7 @@ direnv を使う場合は `.envrc` に `dotenv` と記載することで自動�
 
 ```bash
 # docker内に入る
-docker exec -it db bash
+docker compose exec db bash
   # mysql内に入る
   mysql -u root -p
     # DBの確認
@@ -181,7 +179,7 @@ docker exec -it db bash
     show tables;
 
 # dockerに入ると同時にmysqlへ
-docker exec -it db mysql -uroot -p$(grep MYSQL_ROOT_PASSWORD .env | cut -d= -f2)
+docker compose exec db mysql -uroot -p
 ```
 
 ## deploy
@@ -219,6 +217,8 @@ curl http://localhost:8080
 ```
 
 ### 起動
+
+現在の配備は後述の「CodeDeploy」で行う。以下の旧手動手順を使う場合も、API起動前に接続先の空DBへFlywayを適用する。既存DBの移行は対象外。
 
 - [単語帳アプリ](https://my-vocabulary-book.hisho-123.com/) にデプロイした手順を記載
   リポジトリのルートにて実施
@@ -319,3 +319,54 @@ nohup ./my-vocabulary-book/backend > /var/log/app/my-vocabulary-book.log 2>&1 &
 | 403         | 他ユーザーの単語帳への操作     |
 | 404         | 単語帳が存在しない             |
 | 500         | サーバーエラー                 |
+
+
+## ローカル起動（既存DBなし）
+
+必要なものはGo 1.23.3以降、Docker Compose v2（`--wait`対応）、curl、tar、SHA256検証コマンド（sha256sumまたはshasum）。Flyway公式イメージはlinux/amd64を指定しているため、Apple SiliconはDocker側のamd64エミュレーションを有効にする。
+
+```bash
+cp .env.example .env
+# MYSQL_ROOT_PASSWORDとDB_PASSWORDを同じローカル専用パスワードへ変更。
+# DB_USER=root、DB_HOST=127.0.0.1、DB_PORT=3306、DB_NAME=my_vocabulary_bookを設定。
+# JWT_KEYもローカル専用値へ変更する。
+./scripts/dev.sh
+```
+
+`dev.sh` は固定版MySQL Connector/Jを取得・SHA256検証後、MySQLの準備を待ってFlywayを実行し、成功した場合だけGo APIを起動する。APIは `http://localhost/api`（ポート80）。DockerがDB自体を作成し、Flyway 11.20.3が接続先に `V1__initial_schema.sql` と `V2__seed_starter_book.sql` を順に適用する。従来の `schema.sql` とDockerの初期SQLマウントは使わない。
+
+DBは `mysql-data` volumeへ保存する。再起動時はFlyway履歴により成功済みSQLを再実行しない。既存DBの移行や自動baseline登録は対象外。以前のSQLで作成したDBはこの新規構築手順の対象に含めず、別の空DB・volumeで始める。ローカルDBの公開先は127.0.0.1に制限している。
+
+教材は全ログイン利用者向けの「基本英単語」1冊・12枚。`shared_key=starter-en-ja`、所有者なしで識別する。個人単語帳の所有者制限を維持し、共通教材の削除APIは403を返す。将来の教材変更は新しいバージョンのSQLを追加し、`shared_key` と帳内一意の `card_key` で既存IDを維持する。
+
+## 検証
+
+```bash
+# 構文と配備フックの失敗伝播（AWS・systemdはモック）
+bash -n scripts/*.sh
+./scripts/test-setup.sh
+
+# BI-FW-01/02: 隔離したローカルCompose MySQLで実行
+# 試験用の2スキーマを作成し、終了時に削除する。実環境の設定は使用しない。
+./scripts/test-migrations.sh
+
+# 単体と実API/DB結合: 上記dev.shと同じFlyway適用済みの隔離DBを使用
+set -a; source .env; set +a
+cd src
+go test ./...
+go test -tags=integration ./... -coverpkg=./domain,./usecase,./interface/...,./infra/... -covermode=atomic -coverprofile=coverage-integration.out
+```
+
+`BI-追加-01` は共通教材＋本人の単語帳と単語数、`BI-共通-01〜03` は教材の同一内容・表示順・他人の403・不存在404・認証401・共通教材削除拒否・アカウント削除後の保持を検証する。`test-migrations.sh` は再実行前後の履歴・ID・内容の一致と、カード投入拒否トリガーによる教材全体のロールバックを検証する。トリガーを作るroot権限は試験用Composeのみに用いる。
+
+Go coverageは命令網羅（C0）であり、分岐網羅（C1）の達成を示すものではない。サービス全体の目標と未計測事項はdocs側のテスト設計・実行記録で管理する。
+
+## CodeDeploy
+
+ワークフローはGoのLinux amd64バイナリ、SQL、scripts、Flyway 11.20.3のLinux x64 JRE同梱配布物、MySQL Connector/J 9.3.0を1つのzipへまとめる。`fetch-migration-tools.sh` は公式GitHub ReleaseとMaven Centralから固定URL・SHA256で取得し、配備先のJavaやyumへ依存しない。配布先はLinux x86_64を前提とする。
+
+AppSpecは `/opt/my-vocabulary-book/` 以下にバイナリ、`migrations/`、`migration-tools/`、`scripts/` を配置する。AfterInstallはSSMの `/mvb/backend/env` を `/etc/my-vocabulary-book/env` へ取得し、その `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD` でFlywayを実行する。DB自体は事前に作成し、マイグレーション用利用者にテーブル作成・変更とデータ書き込み権限を与える。
+
+ApplicationStop → AfterInstallのFlyway → ApplicationStartの順で実行する。Flywayが失敗すればAfterInstallが非0で終了し、新しいAPIの起動へ進まない。DBとFlyway履歴を確認して復旧し、失敗履歴の自動修復やbaseline登録は行わない。SSM取得用AWS CLIとCodeDeploy/systemdは配備ホストの既存前提。配布物の取得にはCIの外部ネットワーク接続が必要で、実環境への配備結果は今回の検証対象外。
+
+MySQLドライバーの選択は [Flyway公式MySQL文書](https://documentation.red-gate.com/flyway/reference/database-driver-reference/mysql) に従い、Connector/Jと `com.mysql.cj.jdbc.Driver` を明示する。

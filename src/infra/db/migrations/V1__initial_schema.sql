@@ -1,0 +1,28 @@
+-- DB自体は環境側で作成し、Flywayが接続先スキーマの履歴を管理する。
+CREATE TABLE users (
+  user_id INT AUTO_INCREMENT PRIMARY KEY,
+  user_name VARCHAR(50) UNIQUE NOT NULL,
+  password VARCHAR(70) NOT NULL,
+  create_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE books (
+  book_id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NULL,
+  shared_key VARCHAR(100) NULL UNIQUE,
+  book_name VARCHAR(20) NOT NULL,
+  first_review VARCHAR(10),
+  create_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE words (
+  word_id INT AUTO_INCREMENT PRIMARY KEY,
+  book_id INT NOT NULL,
+  card_key VARCHAR(100) NULL,
+  word VARCHAR(50),
+  translated_word VARCHAR(50),
+  create_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY book_card_key (book_id, card_key),
+  FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

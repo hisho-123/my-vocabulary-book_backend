@@ -1,22 +1,33 @@
 #!/bin/bash
-set -e
+set -euo pipefail
+
+APP_DIR=${APP_DIR:-/opt/my-vocabulary-book}
+ENV_FILE=${ENV_FILE:-/etc/my-vocabulary-book/env}
+SYSTEMD_DIR=${SYSTEMD_DIR:-/etc/systemd/system}
+LOG_DIR=${LOG_DIR:-/var/log/app}
 
 # バイナリに実行権限を付与
-chmod +x /opt/my-vocabulary-book/my-vocabulary-book_backend
+chmod +x "$APP_DIR/my-vocabulary-book_backend"
 
 # env ディレクトリを確保し、SSM Parameter Store から env ファイルを取得
-mkdir -p /etc/my-vocabulary-book
+mkdir -p "$(dirname "$ENV_FILE")"
 aws ssm get-parameter \
   --name "/mvb/backend/env" \
   --with-decryption \
   --query Parameter.Value \
   --output text \
   --region ap-northeast-1 \
-  > /etc/my-vocabulary-book/env
+  > "$ENV_FILE"
+
+# マイグレーション失敗時はサービス登録・起動へ進ませない。
+set -a
+source "$ENV_FILE"
+set +a
+MIGRATIONS_DIR="$APP_DIR/migrations" FLYWAY_BIN="$APP_DIR/migration-tools/flyway-11.20.3/flyway" "$APP_DIR/scripts/migrate.sh"
 
 # systemd unit ファイルを配置 (初回のみ)
-if [ ! -f /etc/systemd/system/my-vocabulary-book.service ]; then
-    cat > /etc/systemd/system/my-vocabulary-book.service <<'EOF'
+if [ ! -f "$SYSTEMD_DIR/my-vocabulary-book.service" ]; then
+    cat > "$SYSTEMD_DIR/my-vocabulary-book.service" <<'EOF'
 [Unit]
 Description=my-vocabulary-book backend
 After=network.target
@@ -36,14 +47,7 @@ EOF
 fi
 
 # ログディレクトリを確保
-mkdir -p /var/log/app
-touch /var/log/app/my-vocabulary-book.log
-
-# DB マイグレーション
-yum install -y mariadb105 -q
-set -a
-source /etc/my-vocabulary-book/env
-set +a
-mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" < /opt/my-vocabulary-book/schema.sql
+mkdir -p "$LOG_DIR"
+touch "$LOG_DIR/my-vocabulary-book.log"
 
 exit 0

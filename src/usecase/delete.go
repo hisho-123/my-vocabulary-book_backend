@@ -17,7 +17,8 @@ func DeleteBook(requestHeader string, input domain.BookInput) error {
 	if err != nil {
 		return err
 	}
-	if book.UserId != claims.UserId {
+	// 共通教材は所有者が存在せず、すべての利用者からの削除を拒否する。
+	if book.IsShared || book.UserId == nil || *book.UserId != claims.UserId {
 		log.Printf("error: UserId in token did not match the one in the bookId: %v.", input.BookId)
 		return fmt.Errorf(domain.Forbidden)
 	}

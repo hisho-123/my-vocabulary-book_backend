@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strconv"
 
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -16,29 +15,31 @@ func GetBookListByUserId(userId int) (books []domain.Book, err error) {
 	db := db.OpenDB()
 	defer db.Close()
 
-	// 空の単語帳も一覧に残し、利用者の絞り込みを保ったまま単語数を取得する。
-	queryGetBookList := "select book_id, book_name, first_review, (select count(*) from words where words.book_id = books.book_id) from books where user_id = ?"
+	// 所有者なし＋共有キーを持つ運営教材だけを一覧に加え、個人データを公開しない。
+	queryGetBookList := "select book_id, book_name, first_review, (select count(*) from words where words.book_id = books.book_id), (user_id is null and shared_key is not null) from books where user_id = ? or (user_id is null and shared_key is not null) order by (user_id is null and shared_key is not null) desc, book_id asc"
 
 	var bookId int
 	var bookName string
 	var firstReview sql.NullString
 	var wordCount int
+	var isShared bool
 
-	rows, err := db.Query(queryGetBookList, strconv.Itoa(userId))
+	rows, err := db.Query(queryGetBookList, userId)
 	if err != nil {
 		log.Println("error: ", err)
 		return nil, fmt.Errorf(domain.InternalServerError)
 	}
 
+	defer rows.Close()
 	for rows.Next() {
-		if err := rows.Scan(&bookId, &bookName, &firstReview, &wordCount); err != nil {
+		if err := rows.Scan(&bookId, &bookName, &firstReview, &wordCount, &isShared); err != nil {
 			log.Println("error: ", err)
 			return nil, fmt.Errorf(domain.InternalServerError)
 		}
 
 		books = append(books, domain.Book{
 			Id:          bookId,
-			UserId:      userId,
+			IsShared:    isShared,
 			Name:        bookName,
 			FirstReview: firstReview.String,
 			WordCount:   wordCount,
@@ -61,8 +62,8 @@ func GetBookByBookId(bookId int) (book *domain.GetBookOutput, err error) {
 	book = &domain.GetBookOutput{}
 
 	// 単語帳の名前を取得
-	queryGetBook := "select user_id, book_name from books where book_id = ?"
-	err = db.QueryRow(queryGetBook, bookId).Scan(&book.UserId, &book.BookName)
+	queryGetBook := "select user_id, book_name, (user_id is null and shared_key is not null) from books where book_id = ?"
+	err = db.QueryRow(queryGetBook, bookId).Scan(&book.UserId, &book.BookName, &book.IsShared)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			log.Println("error: book not found with book_id:", bookId)
@@ -73,7 +74,7 @@ func GetBookByBookId(bookId int) (book *domain.GetBookOutput, err error) {
 	}
 
 	// 単語取得
-	queryRowWords := "select word_id, word, translated_word from words where book_id = ?"
+	queryRowWords := "select word_id, word, translated_word from words where book_id = ? order by word_id asc"
 	wordsRows, err := db.Query(queryRowWords, bookId)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -84,6 +85,7 @@ func GetBookByBookId(bookId int) (book *domain.GetBookOutput, err error) {
 		return nil, fmt.Errorf(domain.InternalServerError)
 	}
 
+	defer wordsRows.Close()
 	var wordId int
 	var word string
 	var translated string

@@ -23,6 +23,7 @@ func GetBookList(reaquestHeader string) (bookList []domain.GetBookListOutput, er
 			BookId:    book.Id,
 			BookName:  book.Name,
 			WordCount: book.WordCount,
+			IsShared:  book.IsShared,
 		})
 	}
 
@@ -40,7 +41,8 @@ func GetBook(requestHeader string, bookId int) (book *domain.GetBookOutput, err 
 		return nil, err
 	}
 
-	if book.UserId != claims.UserId {
+	// 所有者のない共通教材だけを共有し、個人単語帳の所有者制限を維持する。
+	if !book.IsShared && (book.UserId == nil || *book.UserId != claims.UserId) {
 		log.Printf("error: UserId in token did not match the one in the bookName: %v.", book.BookName)
 		return nil, fmt.Errorf(domain.Forbidden)
 	}

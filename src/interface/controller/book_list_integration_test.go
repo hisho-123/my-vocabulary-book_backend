@@ -75,11 +75,11 @@ func TestBIAdditional01BookListWordCount(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &actual); err != nil {
 			t.Fatal(err)
 		}
-		if len(actual) != 2 {
-			t.Fatalf("expected only A's 2 books, got %s", response.Body)
+		if len(actual) != 3 || actual[0].Name != "基本英単語" {
+			t.Fatalf("expected shared book then A's 2 books, got %s", response.Body)
 		}
 		wanted := map[string]int{"two words": 2, "empty": 0}
-		for _, book := range actual {
+		for _, book := range actual[1:] {
 			count, exists := wanted[book.Name]
 			if !exists || book.Count == nil || *book.Count != count {
 				t.Fatalf("unexpected book/count: %s", response.Body)

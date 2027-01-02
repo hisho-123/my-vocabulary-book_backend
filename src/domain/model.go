@@ -8,7 +8,8 @@ type User struct {
 
 type Book struct {
 	Id          int    `json:"bookId"`
-	UserId      int    `json:"userId"`
+	UserId      *int   `json:"userId"`
+	IsShared    bool   `json:"isShared"`
 	Name        string `json:"bookName"`
 	FirstReview string `json:"firstReview"`
 	WordCount   int    `json:"wordCount"`
@@ -40,6 +41,7 @@ type GetBookListOutput struct {
 	WordCount int    `json:"wordCount"`
 	BookId    int    `json:"bookId"`
 	BookName  string `json:"bookName"`
+	IsShared  bool   `json:"isShared"`
 }
 
 type BookInput struct {
@@ -47,7 +49,8 @@ type BookInput struct {
 }
 
 type GetBookOutput struct {
-	UserId   int    `json:"userId"`
+	UserId   *int   `json:"userId"`
+	IsShared bool   `json:"isShared"`
 	BookName string `json:"bookName"`
 	Words    []Word `json:"words"`
 }
